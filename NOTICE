@@ -1,0 +1,19 @@
+叠格 · DieGe
+Copyright (C) 2026 junhualong
+SPDX-License-Identifier: GPL-3.0-only
+
+叠格按《GNU 通用公共许可证》第 3 版授权。该授权适用于本项目的源代码、构建脚本及其编译生成的程序，包括 v2.4.0 版本。你可以依照许可证的条件使用、修改和再分发本软件。在法律允许的范围内，本软件不提供任何担保。
+
+DieGe is free software. You may redistribute and modify it under version 3
+of the GNU General Public License as published by the Free Software
+Foundation. This grant applies to the source code, build scripts and
+binaries of DieGe, including v2.4.0. DieGe is provided without warranty
+to the extent permitted by law, including without any implied warranty
+of merchantability or fitness for a particular purpose.
+
+完整许可条款见源码中的 LICENSE 或 Windows 分发包随附的 LICENSE.txt。
+The full terms are in LICENSE in the source tree or LICENSE.txt with the
+Windows distribution.
+
+https://github.com/junhualong/DieGe
+https://github.com/junhualong/DieGe/releases

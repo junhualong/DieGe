@@ -2,7 +2,7 @@
 
 把两个桌面快捷方式拖到一起，组成一个只占一格的集合。单击集合，就能在它旁边打开常用程序。最后只剩一个项目时，集合自动解散。
 
-**Windows x64**　·　**C# / WPF**　·　[下载 v2.4.0](https://github.com/junhualong/DieGe/releases/tag/v2.4.0)　·　[完整使用说明](使用说明.txt)　·　[版本记录](CHANGELOG.md)
+**Windows x64**　·　**C# / WPF**　·　[GPL-3.0-only](LICENSE)　·　[下载 v2.4.0](https://github.com/junhualong/DieGe/releases/tag/v2.4.0)　·　[完整使用说明](使用说明.txt)　·　[版本记录](CHANGELOG.md)
 
 ![集合、就近展开的弹窗和跨集合搜索](docs/preview.png)
 
@@ -60,3 +60,11 @@ Get-FileHash -Algorithm SHA256 .\DieGe-v2.4.0-windows-x64.zip
 ```
 
 [测试说明与架构](docs/development.md) 记录了测试范围、示例界面生成方式和核心源文件。
+
+## 开源许可
+
+Copyright © 2026 junhualong
+
+叠格的源码、构建脚本和程序（包括 v2.4.0）按 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）授权，可依照条款使用、修改和再分发。在法律允许的范围内，本软件不提供任何担保。详见[授权声明](NOTICE)。
+
+[v2.4.0 对应源码及构建脚本](https://github.com/junhualong/DieGe/releases/download/v2.4.0/DieGe-v2.4.0-source.zip) 与 [GPL 第 3 版全文](https://github.com/junhualong/DieGe/releases/download/v2.4.0/LICENSE.txt) 在同一版本页提供。

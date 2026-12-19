@@ -4,7 +4,11 @@ $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$included=@('叠格.exe','叠格恢复.exe','使用说明.txt')
+$included=@('叠格.exe','叠格恢复.exe','使用说明.txt','LICENSE','NOTICE')
+function Get-ArchiveName([string]$leaf) {
+    if($leaf -in 'LICENSE','NOTICE') { return "$leaf.txt" }
+    return $leaf
+}
 & (Join-Path $root 'build.ps1') | Out-Host
 $versions=@($included[0..1] | ForEach-Object {
     $f=Get-Item -LiteralPath (Join-Path $root $_)
@@ -25,14 +29,14 @@ try {
     try {
         foreach($leaf in $included) {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,(Join-Path $root $leaf),
-                $leaf,[IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                (Get-ArchiveName $leaf),[IO.Compression.CompressionLevel]::Optimal) | Out-Null
         }
     } finally { $archive.Dispose() }
     $archive=[IO.Compression.ZipFile]::OpenRead($temp)
     try {
         if($archive.Entries.Count -ne $included.Count) {throw 'Unexpected zip contents'}
         foreach($leaf in $included) {
-            $entry=$archive.GetEntry($leaf)
+            $entry=$archive.GetEntry((Get-ArchiveName $leaf))
             if(!$entry) {throw "Missing $leaf"}
             $stream=$entry.Open()
             try { $actual=(Get-FileHash -InputStream $stream -Algorithm SHA256).Hash }

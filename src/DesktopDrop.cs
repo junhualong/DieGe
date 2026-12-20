@@ -21,6 +21,7 @@ namespace DieGe
         readonly Organizer host;
         readonly DispatcherTimer timer;
         DesktopView view;
+        public IntPtr DesktopWindow {get{return view!=null&&view.Ready?view.HostWindow:Shell.DesktopWindow;}}
         DropSurface surface,warm;
         Point start;
         bool down,prepared;
@@ -91,6 +92,7 @@ namespace DieGe
             bool pressed=(GetAsyncKeyState(activeButton)&0x8000)!=0;
             Tune(pressed);
             if(Suspended||host.InDrag||host.Busy){Clear();return;}
+            if(!pressed&&surface==null)host.CheckTileLayer(false);
             if(pressed&&(GetAsyncKeyState(27)&0x8000)!=0){Clear();down=true;prepared=true;return;}
             if(!pressed)
             {
@@ -129,7 +131,7 @@ namespace DieGe
                 }
                 if(targets.Count==0){host.EndNativeMove(false);return;}
                 surface=warm;surface.Configure(targets);
-                surface.Show();Shell.PutBehindApps(surface);
+                surface.Show();Shell.PutBehindApps(surface,DesktopWindow);
             }
             catch(Exception){Clear();ResetView();}
         }
@@ -164,6 +166,7 @@ namespace DieGe
         {
             this.host=host;
             Design.Bare(this);AllowDrop=true;Focusable=false;Title="叠格 · 桌面拖放";
+            SourceInitialized+=delegate{Motion.ToolWindow(this);};
             Width=1;Height=1;
             Content=canvas;canvas.Background=Brushes.Transparent;
             highlight=new Border{Width=68,Height=68,CornerRadius=new CornerRadius(19),

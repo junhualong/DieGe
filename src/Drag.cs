@@ -150,6 +150,7 @@ namespace DieGe
             from=host.Popup.Tile;
             managed=host.Lib.Managed(item);
             Design.Bare(this);
+            SourceInitialized+=delegate{Motion.ToolWindow(this);};
             var r=Shell.Virtual;
             Left=r.X;Top=r.Y;Width=r.Width;Height=r.Height;
             ShowActivated=true;Topmost=true;Cursor=Cursors.Hand;

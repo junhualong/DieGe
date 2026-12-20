@@ -20,6 +20,9 @@ namespace DieGe
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(System.Drawing.Point p);
         [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
+        [DllImport("user32.dll")] static extern IntPtr GetShellWindow();
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,uint cmd);
+        [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")] static extern IntPtr WindowStyle(IntPtr h,int index);
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
         [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
         [DllImport("gdi32.dll")] static extern int GetDeviceCaps(IntPtr dc, int cap);
@@ -44,6 +47,40 @@ namespace DieGe
             return name=="Progman" || name=="WorkerW" || h==GetDesktopWindow();
         }
         public static bool DesktopActive {get{return IsDesktop(GetForegroundWindow());}}
+        // Show Desktop can raise Progman/WorkerW without minimizing our HWNDs.
+        // Insert directly above the desktop. Giving Explorer ownership instead
+        // would couple the two UI threads during an OLE drag.
+        const uint prevWindow=3,keepFocusAndBounds=0x213;
+        static bool Topmost(IntPtr hwnd)
+        {
+            return (WindowStyle(hwnd,-20).ToInt64()&8)!=0;
+        }
+        internal static IntPtr DesktopWindow {get{return GetShellWindow();}}
+        internal static IntPtr Above(IntPtr window){return GetWindow(window,prevWindow);}
+        internal static bool PlaceAbove(Window window,IntPtr below)
+        {
+            if(!window.IsVisible||below==IntPtr.Zero)return false;
+            var hwnd=new WindowInteropHelper(window).Handle;
+            if(hwnd==IntPtr.Zero||hwnd==below)return false;
+            var above=Above(below);
+            if(above==hwnd)return true;
+            if(above!=IntPtr.Zero&&Topmost(above))above=IntPtr.Zero;
+            if(!SetWindowPos(hwnd,above,0,0,0,0,keepFocusAndBounds))return false;
+            // The neighbouring window can change bands between the two calls.
+            if(Topmost(hwnd))SetWindowPos(hwnd,new IntPtr(-2),0,0,0,0,keepFocusAndBounds);
+            return true;
+        }
+        internal static void StackTiles(IEnumerable<Tile> tiles,IntPtr desktop)
+        {
+            if(desktop==IntPtr.Zero)return;
+            var below=desktop;
+            foreach(var tile in tiles){
+                if(tile.WindowState==WindowState.Minimized)tile.WindowState=WindowState.Normal;
+                if(!tile.IsVisible)tile.Show();
+                if(!PlaceAbove(tile,below))break;
+                below=tile.Handle;
+            }
+        }
         public static bool OverDesktop()
         {
             IntPtr h=WindowFromPoint(Forms.Cursor.Position);
@@ -55,13 +92,14 @@ namespace DieGe
             var h=GetAncestor(WindowFromPoint(Forms.Cursor.Position),2);
             return h==new WindowInteropHelper(w).Handle;
         }
-        public static void PutBehindApps(Window w)
+        public static void PutBehindApps(Window w,IntPtr desktop=default(IntPtr))
         {
-            SetWindowPos(new WindowInteropHelper(w).Handle,new IntPtr(1),0,0,0,0,0x13);
+            if(!PlaceAbove(w,desktop==IntPtr.Zero?DesktopWindow:desktop))
+                SetWindowPos(new WindowInteropHelper(w).Handle,new IntPtr(1),0,0,0,0,keepFocusAndBounds);
         }
         public static void RaiseWithoutFocus(Window w)
         {
-            SetWindowPos(new WindowInteropHelper(w).Handle,IntPtr.Zero,0,0,0,0,0x13);
+            SetWindowPos(new WindowInteropHelper(w).Handle,IntPtr.Zero,0,0,0,0,keepFocusAndBounds);
         }
         public static bool MoveWindowTo(IntPtr handle,Point p)
         {

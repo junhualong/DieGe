@@ -3,7 +3,7 @@
 <p align="center">把桌面图标收进一格，单击就在旁边展开。</p>
 
 <p align="center">
-  <a href="https://github.com/junhualong/DieGe/releases/download/v2.4.0/DieGe-v2.4.0-windows-x64.zip"><strong>下载 Windows x64 版</strong></a>
+  <a href="https://github.com/junhualong/DieGe/releases/download/v2.4.1/DieGe-v2.4.1-windows-x64.zip"><strong>下载 v2.4.1 · Windows x64</strong></a>
   · <a href="使用说明.txt">使用说明</a>
   · <a href="CHANGELOG.md">更新记录</a>
 </p>
@@ -18,9 +18,11 @@
 
 <p align="center"><sub>用脚本在模拟桌面上操作叠格 v2.4.0，录制实际控件和动画。为便于观察，过渡动画已放慢。</sub></p>
 
+**v2.4.1 修复了两个桌面快捷键问题。** 按 <kbd>Win</kbd> + <kbd>D</kbd>，集合会和桌面图标一起显示。再按一次，应用窗口会回到集合上方。用 <kbd>Alt</kbd> + <kbd>Tab</kbd> 切换应用时，列表里不再出现集合和展开面板。
+
 ## 第一次使用
 
-1. 从 [v2.4.0 发布页](https://github.com/junhualong/DieGe/releases/tag/v2.4.0) 下载 `DieGe-v2.4.0-windows-x64.zip`，将 `叠格.exe` 和 `叠格恢复.exe` 解压到同一固定目录。
+1. 从 [v2.4.1 发布页](https://github.com/junhualong/DieGe/releases/tag/v2.4.1) 下载 `DieGe-v2.4.1-windows-x64.zip`，将 `叠格.exe` 和 `叠格恢复.exe` 解压到同一固定目录。
 2. 用普通用户权限运行 `叠格.exe`。初次启动时没有预设集合，看到托盘图标就可以开始拖动。
 3. 把一个快捷方式拖到另一个快捷方式的**图案中心**，看到两个小图标后松手。
 4. 单击集合，再点面板里的图标打开项目。再点一次集合、点击面板外或按 <kbd>Esc</kbd> 即可收起。
@@ -30,10 +32,10 @@
 <details>
 <summary>系统要求、下载校验与更新</summary>
 
-当前版本在 Windows 11 x64 上验证，依赖 .NET Framework 4.8 和 Windows 资源管理器。下载包未做数字签名。可在下载目录运行以下命令，将结果与 [SHA256SUMS.txt](https://github.com/junhualong/DieGe/releases/download/v2.4.0/SHA256SUMS.txt) 核对。
+当前版本在 Windows 11 x64 上验证，依赖 .NET Framework 4.8 和 Windows 资源管理器。下载包未做数字签名。可在下载目录运行以下命令，将结果与 [SHA256SUMS.txt](https://github.com/junhualong/DieGe/releases/download/v2.4.1/SHA256SUMS.txt) 核对。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\DieGe-v2.4.0-windows-x64.zip
+Get-FileHash -Algorithm SHA256 .\DieGe-v2.4.1-windows-x64.zip
 ```
 
 解压后不会自动注册启动项。如需开机登录时运行，请参照[使用说明](使用说明.txt)的「登录启动」。更新前先从托盘正常退出，确认项目已恢复，再一起替换两个程序。
@@ -94,6 +96,6 @@ Get-FileHash -Algorithm SHA256 .\DieGe-v2.4.0-windows-x64.zip
 
 Copyright © 2026 junhualong
 
-叠格的源码、构建脚本和程序（包括 v2.4.0）按 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）授权，可依照条款使用、修改和再分发。在法律允许的范围内，本软件不提供任何担保。详见[授权声明](NOTICE)。
+叠格的源码、构建脚本和程序（包括 v2.4.0 和 v2.4.1）按 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）授权，可依照条款使用、修改和再分发。在法律允许的范围内，本软件不提供任何担保。详见[授权声明](NOTICE)。
 
-[v2.4.0 对应源码及构建脚本](https://github.com/junhualong/DieGe/releases/download/v2.4.0/DieGe-v2.4.0-source.zip) 与 [GPL 第 3 版全文](https://github.com/junhualong/DieGe/releases/download/v2.4.0/LICENSE.txt) 在同一版本页提供。
+[v2.4.1 对应源码及构建脚本](https://github.com/junhualong/DieGe/releases/download/v2.4.1/DieGe-v2.4.1-source.zip) 与 [GPL 第 3 版全文](https://github.com/junhualong/DieGe/releases/download/v2.4.1/LICENSE.txt) 在同一版本页提供。

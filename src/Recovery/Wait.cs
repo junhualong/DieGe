@@ -5,7 +5,7 @@ using System.Threading;
 using System.Reflection;
 
 [assembly:AssemblyTitle("叠格桌面恢复")]
-[assembly:AssemblyFileVersion("2.4.0.0")]
+[assembly:AssemblyFileVersion("2.4.1.0")]
 // Wait on a process handle, without a timer, UI or file scan. A normal exit
 // signals success after all pending changes have been written.
 static class DesktopRecovery

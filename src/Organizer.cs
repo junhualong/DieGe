@@ -63,14 +63,7 @@ namespace DieGe
             watch.Tick+=delegate{
                 if(Busy||InDrag||GridMoving||hidden||closing)return;
                 bool front=Shell.DesktopActive;
-                if(front&&!activeDesktop)
-                {
-                    foreach(var t in Tiles){
-                        if(t.WindowState==WindowState.Minimized)t.WindowState=WindowState.Normal;
-                        if(!t.IsVisible)t.Show();
-                        Shell.RaiseWithoutFocus(t);
-                    }
-                }
+                CheckTileLayer(true);
                 if(front)CheckDesktop(!activeDesktop);
                 activeDesktop=front;
                 if(Popup!=null&&Popup.FromHover&&(DateTime.Now-lastExternal).TotalSeconds>1.2)ClosePopup();
@@ -90,6 +83,16 @@ namespace DieGe
                         DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff")+" pid="+p.Id+" firstFrameMs="+
                         Math.Round((DateTime.Now-p.StartTime).TotalMilliseconds)+" tiles="+Tiles.Count+" cached="+Art.Hits);
             }catch(Exception){}
+        }
+        // Reuse the existing input timer to catch the Z-order change, which may
+        // come *after* the foreground change or without a focus change at all.
+        // The slower watch also covers missed transitions and Explorer restarts.
+        internal void CheckTileLayer(bool force)
+        {
+            if(Desktop==null||hidden||closing||Busy||GridMoving||InDrag||Tiles.Count==0)return;
+            var shell=Desktop.DesktopWindow;
+            if(shell==IntPtr.Zero||(!force&&Shell.Above(shell)==Tiles[0].Handle))return;
+            Shell.StackTiles(Tiles,shell);
         }
         int shellChange;
         void ReconnectShell()

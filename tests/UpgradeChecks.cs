@@ -6,11 +6,62 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Diagnostics;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
 
 namespace DieGe
 {
     static class UpgradeChecks
     {
+        [DllImport("user32.dll",EntryPoint="GetWindowLongPtrW")]
+        static extern IntPtr WindowBits(IntPtr h,int index);
+        [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr h,uint command);
+        [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
+        static void WindowChecks(Organizer host,Folder group)
+        {
+            const long tool=0x80,app=0x40000,topmost=8,transparent=0x20;
+            var tile=new Tile(host,group){Left=-7100,Top=-5000,Opacity=0};
+            var second=new Tile(host,group){Left=-7200,Top=-5000,Opacity=0};
+            var cover=new Window{Left=-7300,Top=-5000,Width=90,Height=65};
+            Design.Bare(cover);
+            var surface=new DropSurface(host,new List<IconSpot>());
+            var panel=new Flyout(host);
+            var shell=GetShellWindow();
+            try{
+                tile.Show();Diagnostics.Pump(50);
+                foreach(Window w in new Window[]{tile,panel,surface}){
+                    var h=new WindowInteropHelper(w).EnsureHandle();
+                    long ex=WindowBits(h,-20).ToInt64();
+                    Check((ex&(tool|app|topmost|transparent))==tool&&!w.ShowInTaskbar,
+                        w.GetType().Name+" excluded from switcher without topmost or mouse passthrough");
+                    Check(shell==IntPtr.Zero||GetWindow(h,4)!=shell,w.GetType().Name+" independent of Explorer input");
+                }
+                var hwnd=new WindowInteropHelper(tile).Handle;
+                var anchor=new WindowInteropHelper(surface).Handle;
+                surface.Left=-7100;surface.Top=-5000;surface.Show();
+                var front=GetForegroundWindow();
+                Check(Shell.PlaceAbove(tile,anchor)&&GetWindow(anchor,3)==hwnd,"insert tile immediately above a covering window");
+                Check(Shell.PlaceAbove(tile,anchor)&&GetForegroundWindow()==front,"reposition is repeatable without activation");
+                Check(!Shell.PlaceAbove(tile,IntPtr.Zero),"missing desktop is safe during shell restart");
+                second.Show();cover.Show();
+                var appHandle=new WindowInteropHelper(cover).Handle;
+                Shell.PlaceAbove(surface,appHandle);
+                Shell.StackTiles(new[]{tile,second},anchor);
+                Check(GetWindow(anchor,3)==hwnd&&GetWindow(hwnd,3)==second.Handle,
+                    "both tiles follow the raised desktop");
+                Shell.PlaceAbove(cover,anchor);
+                Shell.StackTiles(new[]{tile,second},anchor);
+                Check(GetWindow(anchor,3)==hwnd&&GetWindow(hwnd,3)==second.Handle&&GetWindow(second.Handle,3)==appHandle,
+                    "restored application covers both tiles");
+                tile.Hide();
+                Check(!Shell.PlaceAbove(tile,anchor)&&!tile.IsVisible,"leave paused groups hidden");
+                tile.Show();Shell.PutBehindApps(tile);Diagnostics.Pump(45);
+                Check((WindowBits(hwnd,-20).ToInt64()&(tool|app|topmost))==tool,"show after hide keeps tool style");
+                Check(tile.AllowDrop&&tile.IsHitTestVisible&&tile.Focusable,"tile still accepts mouse, drops and keyboard");
+                Check(surface.AllowDrop&&surface.IsHitTestVisible,"desktop drag targets still accept drops");
+            }finally{cover.Close();second.Close();panel.Close();surface.Close();tile.Close();}
+        }
         static void Check(bool ok,string label)
         {
             if(!ok)throw new Exception("FAILED "+label);
@@ -102,6 +153,7 @@ namespace DieGe
                 lib.Data.Folders.Add(folders[n]);
             }
             var host=new Organizer(lib,false);
+            WindowChecks(host,folders[0]);
             Check(QuickFind.Match(lib,"iTeM 0-1").Single()==folders[0].Items[1],"case insensitive word filtering");
             Check(QuickFind.Match(lib,"大集合 Item").Count==24,"search across group names and aliases");
             Check(QuickFind.Match(lib,Path.GetFileName(typeof(Library).Assembly.Location)).Count==27,"original file name searchable");

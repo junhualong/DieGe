@@ -53,6 +53,17 @@ namespace DieGe
             t.BeginAnimation(TranslateTransform.XProperty,Curve(t.X,x,ms));
             t.BeginAnimation(TranslateTransform.YProperty,Curve(t.Y,y,ms));
         }
+        // WPF's ShowInTaskbar=false alone leaves a borderless window in
+        // Alt+Tab. Preserve the layered style and normal mouse/keyboard input.
+        public static void ToolWindow(Window window)
+        {
+            const int exStyle=-20;
+            const long tool=0x80,app=0x40000;
+            var h=new WindowInteropHelper(window).Handle;
+            if(h==IntPtr.Zero)return;
+            long before=GetStyle(h,exStyle).ToInt64(),after=(before|tool)&~app;
+            if(before!=after)SetStyle(h,exStyle,new IntPtr(after));
+        }
         public static void PassThrough(Window window)
         {
             var h=new WindowInteropHelper(window).Handle;

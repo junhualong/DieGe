@@ -79,6 +79,7 @@ namespace DieGe
         public int FocusIndex {get{int i;return folder.GetFocusedItem(out i)==0?i:-1;}}
         public bool Visible {get{return list!=IntPtr.Zero&&IsWindowVisible(list);}}
         public bool Ready {get{return view!=null&&IsWindow(list);}}
+        public IntPtr HostWindow {get;private set;}
         public static DesktopView Connect()
         {
             var result=new DesktopView();
@@ -97,6 +98,7 @@ namespace DieGe
                     var def=FindWindowEx(top,IntPtr.Zero,"SHELLDLL_DefView",null);
                     if(def==IntPtr.Zero)return true;
                     result.list=FindWindowEx(def,IntPtr.Zero,"SysListView32",null);
+                    if(result.list!=IntPtr.Zero)result.HostWindow=top;
                     return result.list==IntPtr.Zero;
                 },IntPtr.Zero);
                 if(result.list==IntPtr.Zero)throw new InvalidOperationException("未找到桌面图标区域。");

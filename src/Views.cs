@@ -31,12 +31,16 @@ namespace DieGe
         Point origin,at;
         bool moved,lit,lifted;
         IntPtr native;
+        internal IntPtr Handle {get{return native;}}
         public Rect Bounds {get{return new Rect(Left,Top,W,H);}}
         public Tile(Organizer host,Folder g)
         {
             this.host=host; Group=g;
             Design.Bare(this);Width=W;Height=H;
-            SourceInitialized+=delegate{native=new System.Windows.Interop.WindowInteropHelper(this).Handle;};
+            SourceInitialized+=delegate{
+                native=new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                Motion.ToolWindow(this);
+            };
             panel=new StackPanel();
             frame=new Border{Width=48,Height=48,CornerRadius=new CornerRadius(12), BorderThickness=new Thickness(1),
                 Padding=new Thickness(2),Effect=Design.Shadow(5,2,.28)};
@@ -202,6 +206,7 @@ namespace DieGe
         {
             this.host=host;
             Design.Bare(this);Width=388;Height=196;
+            SourceInitialized+=delegate{Motion.ToolWindow(this);};
             PreviewMouseWheel+=Wheel;
             Closed+=delegate{StopScroll();if(motion!=null)motion.Stop();};
             Deactivated+=delegate{

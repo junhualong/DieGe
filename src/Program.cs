@@ -10,7 +10,7 @@ using System.Runtime.InteropServices;
 [assembly:AssemblyProduct("叠格 桌面收纳")]
 [assembly:AssemblyDescription("桌面快捷方式分组工具")]
 [assembly:AssemblyVersion("2.0.0.0")]
-[assembly:AssemblyFileVersion("2.4.0.0")]
+[assembly:AssemblyFileVersion("2.4.1.0")]
 [assembly:ComVisible(false)]
 
 namespace DieGe

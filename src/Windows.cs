@@ -207,6 +207,11 @@ namespace DieGe
                 return ico;
             }
             if(!Library.Supported(path))return Library.IsProgram(path)?path:null;
+            return LinkPath(path,true,out index);
+        }
+        internal static string LinkPath(string path,bool preferIcon,out int index)
+        {
+            index=0;
             object sc=null;
             try
             {
@@ -214,8 +219,9 @@ namespace DieGe
                 ((System.Runtime.InteropServices.ComTypes.IPersistFile)sc).Load(path,0);
                 var link=(IShellLink)sc;
                 var icon=new StringBuilder(1024);
-                if(link.GetIconLocation(icon,icon.Capacity,out index)>=0&&icon.Length>0)return icon.ToString();
+                if(preferIcon&&link.GetIconLocation(icon,icon.Capacity,out index)>=0&&icon.Length>0)return icon.ToString();
                 index=0;
+                // SLGP_RAWPATH only. Do not call Resolve, launch the target or save changes.
                 return link.GetPath(icon,icon.Capacity,IntPtr.Zero,4)>=0?icon.ToString():null;
             }
             finally
@@ -224,6 +230,7 @@ namespace DieGe
             }
         }
         public static void Clear(){Cache.Clear();dirty=true;}
+        internal static void Forget(string path){Cache.Remove(path);dirty=true;}
         public static ImageSource Icon(string path)
         {
             ImageSource source;

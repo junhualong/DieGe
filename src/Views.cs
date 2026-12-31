@@ -152,10 +152,16 @@ namespace DieGe
             BeginAnimation(OpacityProperty,Motion.Curve(1,0,165));
             Motion.After(172,()=>{if(IsVisible)Close();});
         }
+        internal void UpdateHint()
+        {
+            int marked=Group.Items.Count(i=>i.NeedsReview);
+            ToolTip=Group.Name+"  ·  "+Group.Items.Count+" 项"+(marked==0?"":"  ·  "+marked+" 项需检查")+
+                "\n单击打开，拖动插入网格，Esc 取消，右键管理";
+        }
         public void Redraw()
         {
             Title="叠格 · "+Group.Name;label.Text=Group.Name;Highlight(false);
-            ToolTip=Group.Name+"  ·  "+Group.Items.Count+" 项\n单击打开，拖动插入网格，Esc 取消，右键管理";
+            UpdateHint();
             var grid=new Grid();
             for(int i=0;i<3;i++){grid.ColumnDefinitions.Add(new ColumnDefinition());grid.RowDefinitions.Add(new RowDefinition());}
             int n=0;
@@ -315,17 +321,40 @@ namespace DieGe
         }
         void Fill(Border b,Shortcut item)
         {
-            b.Tag=item;b.ToolTip=item.Label+"\n"+item.FileName;
+            b.Tag=item;
             b.BorderBrush=Brushes.Transparent;b.BorderThickness=new Thickness(2,0,2,0);
             b.Background=Brushes.Transparent;b.Opacity=1;
             b.RenderTransform=Transform.Identity;
             var stack=(StackPanel)b.Child;
-            var img=stack.Children[0] as Image;
+            var holder=(Grid)stack.Children[0];
+            var img=holder.Children[0] as Image;
             var art=Art.Icon(item.FileName);
             if(img!=null&&art!=null)img.Source=art;
-            else{stack.Children.RemoveAt(0);stack.Children.Insert(0,Design.Picture(item,49));}
+            else{holder.Children.RemoveAt(0);holder.Children.Insert(0,Design.Picture(item,49));}
             ((TextBlock)stack.Children[1]).Text=item.Label;
-            System.Windows.Automation.AutomationProperties.SetName(b,item.Label);
+            UpdateCheck(b,item);
+        }
+        static void UpdateCheck(Border b,Shortcut item)
+        {
+            bool flagged=item.NeedsReview;
+            var stack=(StackPanel)b.Child;
+            var holder=(Grid)stack.Children[0];
+            if(flagged&&holder.Children.Count==1){
+                var mark=Design.Text("!",12,Design.ColorOf("#302111"),true);
+                mark.HorizontalAlignment=HorizontalAlignment.Center;
+                holder.Children.Add(new Border{Width=18,Height=18,CornerRadius=new CornerRadius(9),
+                    BorderThickness=new Thickness(1.5),BorderBrush=Design.ColorOf("#282E2E"),
+                    Background=Design.Amber,Margin=new Thickness(0,-2,-5,0),IsHitTestVisible=false,
+                    HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Top,Child=mark});
+            }else if(!flagged&&holder.Children.Count>1)holder.Children.RemoveAt(1);
+            ((TextBlock)stack.Children[1]).Foreground=flagged?Design.Amber:Brushes.White;
+            b.ToolTip=flagged?item.Label+" · "+item.Report.Title+"\n"+item.Report.Detail+"\n右键查看失效项目":
+                item.Label+"\n"+item.FileName;
+            System.Windows.Automation.AutomationProperties.SetName(b,item.Label+(flagged?"，"+item.Report.Title:""));
+        }
+        internal void UpdateChecks()
+        {
+            foreach(var b in cells)if(b.Tag is Shortcut)UpdateCheck(b,(Shortcut)b.Tag);
         }
         public void Reveal(bool animate)
         {
@@ -407,7 +436,7 @@ namespace DieGe
             var stack=new StackPanel{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(1)};
             var img=new Image{Width=49,Height=49,Stretch=Stretch.Uniform,SnapsToDevicePixels=true};
             RenderOptions.SetBitmapScalingMode(img,BitmapScalingMode.HighQuality);
-            stack.Children.Add(img);
+            stack.Children.Add(new Grid{Width=49,Height=49,Children={img}});
             var caption=Design.Text("",12.5);caption.HorizontalAlignment=HorizontalAlignment.Center;
             caption.MaxWidth=98;caption.Margin=new Thickness(0,7,0,0);stack.Children.Add(caption);b.Child=stack;
             b.MouseEnter+=delegate{b.Background=Design.Hover;};

@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -61,6 +62,46 @@ namespace DieGe
             var brush=new VisualBrush(root){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=new Rect(size),Stretch=Stretch.Fill};
             dc.DrawRectangle(brush,null,new Rect(x,y,size.Width,size.Height));
         }
+        static void RenderSync(Organizer host,string output)
+        {
+            var items=host.Lib.All.ToArray();
+            foreach(var item in items)item.Report=new LinkReport(LinkState.Exists,"");
+            items[1].Report=new LinkReport(LinkState.MissingTarget,@"D:\Apps\剪辑台\editor.exe");
+            items[7].Report=new LinkReport(LinkState.MissingLink,@"桌面\日历.lnk");
+            items[10].Report=new LinkReport(LinkState.Unknown,"网页链接，只读取地址，不联网检查。");
+            items[15].Report=new LinkReport(LinkState.Unknown,"目标所在磁盘、同步状态或权限暂时无法核实。");
+            var at=new DateTime(2026,12,28,15,20,0,DateTimeKind.Local);
+            host.Lib.Data.Recent.Add(new SyncRemoval{Item=new Shortcut{Alias="速记板"},Name="日常办公",
+                AtUtc=at.ToUniversalTime(),Reason="桌面快捷方式已删除"});
+            host.Lib.Data.Recent.Add(new SyncRemoval{Item=new Shortcut{Alias="截图助手"},Name="创作工具",
+                AtUtc=at.AddDays(-1).AddHours(-4).ToUniversalTime(),Reason="软件已卸载"});
+            host.Lib.Data.Recent.Add(new SyncRemoval{Item=new Shortcut{Alias="森林之旅"},Name="游戏",
+                AtUtc=at.AddDays(-2).AddHours(5).ToUniversalTime(),Reason="Steam 游戏已卸载"});
+            var review=new LinkReview(host);
+            review.RenderResults();
+            var sync=host.BuildSyncSettings();
+            var body=(FrameworkElement)sync.Content;
+            body.Measure(new Size(sync.Width,Double.PositiveInfinity));
+            sync.Height=Math.Ceiling(body.DesiredSize.Height);
+            const int w=1180,h=718;
+            var scene=new DrawingVisual();
+            using(var dc=scene.RenderOpen()){
+                dc.DrawRectangle(Design.Glass("#19443F","#152336"),null,new Rect(0,0,w,h));
+                dc.DrawGeometry(Design.Glass("#0D9980","#174060"),null,
+                    Geometry.Parse("M0,0 L0,630 C309,399 365,23 945,0Z"));
+                dc.DrawGeometry(Design.Glass("#239B87","#346C93"),null,
+                    Geometry.Parse("M0,718 C425,670 462,43 1180,0 L1180,718Z"));
+                dc.DrawGeometry(Design.Glass("#14685D","#15374F"),null,
+                    Geometry.Parse("M224,718 C661,546 762,212 1180,320 L1180,718Z"));
+                Draw(dc,review,22,Math.Floor((h-review.Height)/2));
+                Draw(dc,sync,w-sync.Width-22,Math.Floor((h-sync.Height)/2));
+            }
+            var image=new RenderTargetBitmap(w*2,h*2,192,192,PixelFormats.Pbgra32);
+            image.Render(scene);
+            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+            using(var file=File.Create(Path.Combine(output,"sync.png")))png.Save(file);
+            review.Close();sync.Close();
+        }
         public static int Render(string station,string output)
         {
             var lib=Fixtures(station);
@@ -93,6 +134,7 @@ namespace DieGe
             using(var file=File.Create(Path.Combine(output,"sample.png")))png.Save(file);
             find.Close();panel.Close();
             foreach(var tile in host.Tiles)tile.Close();
+            RenderSync(host,output);
             return 0;
         }
     }

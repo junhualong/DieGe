@@ -5,7 +5,7 @@ $root=Split-Path -Parent $PSScriptRoot
 & (Join-Path $root 'build.ps1') -Test | Out-Host
 $runner=Join-Path $root 'tests\DieGe.Tests.exe'
 $suite=@('check-grid')
-if ($IncludeUI) {$suite+=@('storage','session','upgrade','check-motion','check-switch')}
+if ($IncludeUI) {$suite+=@('storage','session','upgrade','check-motion','check-switch','check-links','check-sync','tray')}
 $passed=0
 foreach($name in $suite){
     Write-Host "Running $name"

@@ -46,6 +46,7 @@ namespace DieGe
             tray=new Forms.NotifyIcon{Text="叠格 · 把两个桌面快捷方式叠在一起",Icon=System.Drawing.Icon.ExtractAssociatedIcon(
                 System.Reflection.Assembly.GetExecutingAssembly().Location),Visible=true};
             tray.MouseDoubleClick+=delegate{BringBack();};
+            tray.BalloonTipClicked+=delegate{if(reviewToast&&!Busy)ReviewLinks();};
             tray.MouseClick+=delegate(object s,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Right)TrayMenu();};
             // Let the saved tiles paint before attaching to Explorer. At logon
             // the desktop window and shell automation may not be ready yet.
@@ -54,7 +55,7 @@ namespace DieGe
             Desktop=new DesktopDrop(this);
             Application.Current.Dispatcher.BeginInvoke(new Action(()=>{
                 if(closing)return;
-                Desktop.Start();InitializeGrid();ScheduleGridCheck();
+                Desktop.Start();InitializeGrid();ScheduleGridCheck();StartLinkChecks();
                 if(skipped.Count>0)Notify("有项目未自动收纳","文件已变化或不可用，保留当前状态。"+String.Join("、",skipped.Take(4)));
                 Motion.After(650,()=>{if(!closing&&Popup==null)WarmPanel();});
                 Motion.After(1300,()=>{if(!closing)Art.SaveCache(Lib);});
@@ -119,6 +120,7 @@ namespace DieGe
         public void Save(){Lib.Save();}
         public void Notify(string title,string body)
         {
+            reviewToast=false;
             if(tray!=null)tray.ShowBalloonTip(2800,title,body,Forms.ToolTipIcon.Info);
         }
         public void Warn(string text)
@@ -129,6 +131,7 @@ namespace DieGe
         }
         public void Rebuild()
         {
+            QueueLinkCheck();
             CancelGrid();
             ClosePopup(false);
             foreach(var old in Tiles.Where(t=>!Lib.Data.Folders.Contains(t.Group)).ToList())
@@ -173,6 +176,7 @@ namespace DieGe
         public void BringBack()
         {
             hidden=false;Desktop.Suspended=false;
+            QueueLinkCheck(300);
             ScheduleGridCheck();
             foreach(Tile t in Tiles){t.WindowState=WindowState.Normal;t.Show();Shell.RaiseWithoutFocus(t);}
             if(Tiles.Count==0)Notify("拖动创建集合","将一个桌面快捷方式拖到另一个上，出现双图标预览后松手。");
@@ -215,6 +219,8 @@ namespace DieGe
         }
         public void Open(Tile t,bool hover=false,bool animate=true,int scroll=-1)
         {
+            if(!hover&&!checking&&pendingCheck!=null&&!pendingCheck.IsEnabled&&
+               (DateTime.Now-checkedLinksAt).TotalSeconds>30)QueueLinkCheck(400);
             if(Popup==null&&animate&&scroll<0&&shared!=null&&shared.ReverseClose(t,hover)){
                 Popup=shared;t.Highlight(true);return;
             }
@@ -324,14 +330,15 @@ namespace DieGe
         {
             ClosePopup();
             if(!Lib.Present(item)){
+                QueueLinkCheck(100);
                 Warn("项目已移动、被替换或不可用。可右键移除失效记录。\n\n"+item.FileName);return;
             }
             try{
                 var start=new ProcessStartInfo(item.FileName){UseShellExecute=true};
-                if(Lib.InPlace(item)&&!item.LocalIcon.Directory)start.WorkingDirectory=Path.GetDirectoryName(item.FileName);
+                if(Lib.InPlace(item)&&Library.IsProgram(item.FileName)&&!item.LocalIcon.Directory)start.WorkingDirectory=Path.GetDirectoryName(item.FileName);
                 var process=Process.Start(start);if(process!=null)process.Dispose();
             }
-            catch(Exception e){Warn("无法启动「"+item.Label+"」。\n"+e.Message);}
+            catch(Exception e){QueueLinkCheck(100);Warn("无法启动「"+item.Label+"」。\n"+e.Message);}
         }
         public void RestorePositions(Shortcut dragged,Point? pointer)
         {
@@ -402,6 +409,7 @@ namespace DieGe
             m.Items.Add(Design.Item("添加桌面项目…",()=>Choose(t),"\uE710"));
             m.Items.Add(Design.Item("重命名集合",()=>Rename(t),"\uE8AC"));
             m.Items.Add(Design.Item("刷新图标",()=>{Art.Clear();Refresh(t,Popup!=null);}, "\uE72C"));
+            m.Items.Add(Design.Item(CheckLabel(),ReviewAfterMenu,"\uE9D9"));
             m.Items.Add(new Separator());
             m.Items.Add(Design.Item("解散集合并还原…",()=>RestoreAll(t.Group)));
             m.Items.Add(Design.Item("退出叠格",Quit,"\uE7E8"));
@@ -412,6 +420,7 @@ namespace DieGe
             var m=new ContextMenu();var source=Lib.Locate(item);
             var tile=Tiles.First(t=>t.Group==source);
             m.Items.Add(Design.Item("打开",()=>Launch(item),"\uE8A7"));
+            if(item.NeedsReview)m.Items.Add(Design.Item("查看失效项目…",ReviewAfterMenu,"\uE7BA"));
             m.Items.Add(Design.Item("修改显示名称",()=>{
                 ClosePopup();var name=Sheet.AskName("修改显示名称",item.Label);
                 if(name!=null){item.Alias=name;Save();}
@@ -427,6 +436,7 @@ namespace DieGe
         }
         void TrayMenu()
         {
+            if(review!=null){review.Activate();return;}
             if(closing||Busy||InDrag||GridMoving||trayPopup.IsOpen)return;
             ClosePopup(false);
             int command;
@@ -435,7 +445,7 @@ namespace DieGe
                 command=trayPopup.Show(Forms.Cursor.Position,
                     "显示所有集合","从桌面批量创建集合…",hidden?"恢复收纳":"暂时隐藏并暂停收纳",
                     "重排到桌面右上角",null,"打开收纳目录","找回未列出的快捷方式",
-                    "解散全部集合并还原…",null,"搜索所有集合…","退出叠格并显示桌面项目");
+                    "解散全部集合并还原…",null,"搜索所有集合…",CheckLabel(),"同步设置与最近移除…","退出叠格并显示桌面项目");
             }finally{Busy=false;}
             switch(command)
             {
@@ -461,7 +471,9 @@ namespace DieGe
                     break;
                 case 7: RestoreAll();break;
                 case 9: Search();break;
-                case 10: Quit();break;
+                case 10: ReviewLinks();break;
+                case 11: SyncSettings();break;
+                case 12: Quit();break;
             }
         }
         public void ReturnDesktop()
@@ -482,6 +494,7 @@ namespace DieGe
             try{ReturnDesktop();}
             catch(Exception ex){closing=false;Warn("未能完成桌面还原，已暂停退出。\n"+ex.Message);return;}
             if(checkGrid!=null)checkGrid.Stop();
+            StopLinkChecks();
             if(watch!=null)watch.Stop();if(Desktop!=null)Desktop.Dispose();
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=DisplayChanged;
             if(tray!=null){tray.Visible=false;tray.Dispose();}

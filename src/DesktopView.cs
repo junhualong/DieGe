@@ -147,7 +147,7 @@ namespace DieGe
             // shell to read any icons. Include an interrupted prior return.
             var failed=lib.ShowDesktop();
             RefreshReturnedIcons(lib.All.Where(i=>i.OnExit!=null&&lib.Stored(i)&&lib.OnDesktop(i.OnExit.Path))
-                .Select(i=>i.OnExit.Path),true);
+                .Select(i=>i.OnExit.Path).Concat(lib.All.Where(i=>lib.IsLink(i)&&lib.Present(i)).Select(i=>i.FileName)),true);
             DesktopPositions.Restore(lib,pending,before);
             return failed;
         }

@@ -13,6 +13,9 @@ namespace DieGe
         public LocalIcon LocalIcon;
         public DesktopReturn OnExit;
         public DesktopHome Home;
+        // A check describes the current machine and session, never the saved layout.
+        internal LinkReport Report;
+        internal bool NeedsReview {get{return Report!=null&&Report.Warning;}}
         [XmlIgnore] public string Label
         {
             get
@@ -28,6 +31,7 @@ namespace DieGe
     }
     public class Folder
     {
+        public string Id=Guid.NewGuid().ToString("N");
         public string Name;
         public double X=Double.NaN,Y=Double.NaN;
         public List<Shortcut> Items=new List<Shortcut>();
@@ -35,6 +39,8 @@ namespace DieGe
     public class Layout
     {
         public List<Folder> Folders=new List<Folder>();
+        public SyncOptions Sync=new SyncOptions();
+        public List<SyncRemoval> Recent=new List<SyncRemoval>();
     }
     public sealed class Restored
     {
@@ -137,6 +143,8 @@ namespace DieGe
             if(pending!=null&&!before.ContainsKey(pending))before.Add(pending,pending.Items.ToList());
             var paths=All.Distinct().ToDictionary(x=>x,x=>new[]{x.FileName,x.Original});
             var pendingReturns=paths.Keys.ToDictionary(x=>x,x=>x.OnExit);
+            var tracked=paths.Keys.ToDictionary(x=>x,x=>x.LocalIcon);
+            var recent=Data.Recent.ToList();
             moved.Clear();Returns.Clear();visibilityEdits.Clear();hideAfterSave.Clear();
             bool persisted=false;
             try
@@ -153,6 +161,8 @@ namespace DieGe
                     visibilityEdits.Add(new KeyValuePair<Shortcut,bool>(entry,false));
                     SetVisibility(entry,true);
                 }
+                foreach(var i in paths.Keys.Where(i=>IsLink(i)&&Locate(i)==null&&
+                    !Data.Recent.Any(r=>r.Item.Id==i.Id)))RemoveSnapshot(i.Id,i.LocalIcon.Hash);
             }
             catch(Exception ex)
             {
@@ -178,8 +188,9 @@ namespace DieGe
                     }
                 }
                 Data.Folders=groups;
+                Data.Recent=recent;
                 foreach(var g in before.Keys)g.Items=before[g];
-                foreach(var pair in paths){pair.Key.FileName=pair.Value[0];pair.Key.Original=pair.Value[1];pair.Key.OnExit=pendingReturns[pair.Key];}
+                foreach(var pair in paths){pair.Key.FileName=pair.Value[0];pair.Key.Original=pair.Value[1];pair.Key.OnExit=pendingReturns[pair.Key];pair.Key.LocalIcon=tracked[pair.Key];}
                 Returns.Clear();
                 if(persisted)Save();
                 if(failed.Count>0)throw new IOException("操作中止。以下快捷方式没能回到原路径，文件保存在这里。\n"+String.Join("\n",failed),ex);
@@ -219,6 +230,8 @@ namespace DieGe
                 return;
             }
             if(!OnDesktop(src))return;
+            if(item.LocalIcon!=null)return;
+            if(Data.Sync.OriginalPaths&&CanTrackLink(src)){Track(item);return;}
             string store=Shared(src)?PublicStore:Storage;
             Directory.CreateDirectory(store);
             string dest=FreeName(Path.Combine(store,Path.GetFileName(src)),true);
@@ -282,7 +295,9 @@ namespace DieGe
                     if(item!=null){
                         // The user explicitly dragged back a link that had
                         // changed while closed. Reuse its original slot and ID.
-                        Move(path,item.FileName);item.OnExit=null;
+                        if(Data.Sync.OriginalPaths&&CanTrackLink(path)){item.FileName=path;Track(item);}
+                        else Move(path,item.FileName);
+                        item.OnExit=null;
                     }else{
                         item=All.FirstOrDefault(x=>Same.Equals(x.FileName,path))??new Shortcut{FileName=path};
                         Collect(item);

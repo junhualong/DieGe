@@ -11,10 +11,22 @@
 | [DesktopGrid.cs](../src/DesktopGrid.cs) 和 [NativeShift.cs](../src/NativeShift.cs) | 计算网格并驱动普通图标和集合让位 |
 | [Views.cs](../src/Views.cs)、[Motion.cs](../src/Motion.cs) 和 [Frames.cs](../src/Frames.cs) | 复用面板、开合动画和滚动 |
 | [QuickFind.cs](../src/QuickFind.cs) | 过滤当前清单、启动项目和定位到集合 |
+| [ShortcutCheck.cs](../src/ShortcutCheck.cs) 和 [InstallEvidence.cs](../src/InstallEvidence.cs) | 只读解析快捷方式，核实目标、Windows 卸载记录和 Steam 游戏库 |
+| [LinkMonitor.cs](../src/LinkMonitor.cs) 和 [LinkSync.cs](../src/LinkSync.cs) | 监听文件事件、合并重复通知、定时复查与移出前核验 |
+| [SyncRestore.cs](../src/SyncRestore.cs) 和 [SyncSettings.cs](../src/SyncSettings.cs) | 管理同步选项和最近移除记录，恢复原分组或桌面副本 |
+| [LinkReview.cs](../src/LinkReview.cs) | 显示异常原因、手动核验和备份入口 |
+
+## 同步规则
+
+桌面变化会触发后台检查。定时器每 5 分钟补查一次，待确认的变化会更频繁地复查。只对原路径收纳的快捷方式启用自动移出。文件身份、内容摘要和应用目标用于识别重命名和更新后重新创建的快捷方式。
+
+桌面链接消失至少等待 2 分钟。链接和本机目标都消失，或有软件、游戏卸载证据时，至少等待 15 分钟。两类情况均需要多次观察并在提交前复查。重启、长时间休眠、无法核对磁盘状态等情况会中断本轮计时。没有可靠安装记录时，仅目标缺失不会触发自动移出。
+
+自动移出的副本和记录保留 30 天。恢复时优先放回原组，若原组已经解散，只有在确认剩余项目身份后才尝试重建。避免覆盖现有的同名文件。手动移出的备份使用单独目录。
 
 ## 可移植的测试
 
-`scripts\test.ps1` 会重新编译带测试入口的程序。从仓库根目录运行 `.\scripts\test.ps1 -IncludeUI` 可依次执行下列六组检查。需要 Windows 交互式桌面、本地可写目录和启用的系统窗口动画。若刚好在进行其他拖动，请先完成该操作。
+`scripts\test.ps1` 会重新编译带测试入口的程序。从仓库根目录运行 `.\scripts\test.ps1 -IncludeUI` 可依次执行下列九组检查。需要 Windows 交互式桌面、本地可写目录和启用的系统窗口动画。测试原生托盘菜单时，请让测试窗口暂时保持焦点。
 
 | 测试参数 | 主要检查 |
 | --- | --- |
@@ -24,8 +36,11 @@
 | `--upgrade` | 集合层级、工具窗口样式、输入状态、搜索、弹窗复用、坐标冲突和过期悬停回调 |
 | `--check-motion` | 首帧、转向、屏幕边缘和动画结束条件 |
 | `--check-switch` | 组间切换后的菜单、拖入和插入位置 |
+| `--check-links` | 快捷方式解析、Steam 游戏库检查、后台扫描、手动移出和失败回滚 |
+| `--check-sync` | 旧版布局迁移、文件监听、更新替换、卸载确认、过期清理与恢复 |
+| `--tray` | 在测试窗口中验证托盘菜单点击外部、Esc、切换焦点与选择命令 |
 
-这套测试自建模拟的个人桌面、公共桌面和布局目录。界面检查使用测试控件和测试程序。权限测试仅修改临时目录的访问规则。没有收录需要移动鼠标、读取个人配置或操作真实桌面文件的本机调试脚本。
+这套测试在临时目录创建模拟的个人桌面、公共桌面和布局。文件监听使用实际文件事件，长时间等待用测试时钟验证，卸载场景使用模拟的安装状态。权限测试仅修改临时目录的访问规则。测试不会卸载个人软件。公开测试集不包含读取个人布局和操纵真实桌面图标的本机诊断脚本。
 
 ### 在 Windows 桌面复核快捷键
 
@@ -36,7 +51,7 @@
 
 ### 生成示例图
 
-如要复现 README 的示例图，运行以下命令。图片输出为 `tests\sample.png`。示例图标和分组来自 [SampleUi.cs](../tests/SampleUi.cs)。
+运行以下命令生成集合与搜索预览 `tests\sample.png`、快捷方式检查与恢复预览 `tests\sync.png`。示例图标、分组和移出记录来自 [SampleUi.cs](../tests/SampleUi.cs)。
 
 ```powershell
 .\build.ps1 -Test

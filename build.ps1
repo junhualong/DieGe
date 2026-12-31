@@ -42,7 +42,7 @@ try {
     $flags+="/reference:$fw\$name.dll"
   }
   if ($Test){
-    $flags+='/target:exe','/define:TEST','tests\Diagnostics.cs','tests\GridChecks.cs','tests\SessionChecks.cs','tests\UpgradeChecks.cs','tests\TransitionChecks.cs','tests\SampleUi.cs'
+    $flags+='/target:exe','/define:TEST','tests\Diagnostics.cs','tests\GridChecks.cs','tests\SessionChecks.cs','tests\UpgradeChecks.cs','tests\TransitionChecks.cs','tests\SampleUi.cs','tests\ShortcutChecks.cs','tests\SyncChecks.cs','tests\TrayChecks.cs'
   }else{$flags+='/target:winexe'}
   & $compiler @flags 'src\*.cs'
   if($LASTEXITCODE -ne 0){throw "C# compilation failed ($LASTEXITCODE)"}

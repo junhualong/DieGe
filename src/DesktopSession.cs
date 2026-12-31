@@ -14,6 +14,8 @@ namespace DieGe
         public string Identity;
         public int Added;
         public bool Directory;
+        public bool Link;
+        public string Hash,Target,Product;
     }
     public sealed class DesktopReturn
     {
@@ -68,7 +70,7 @@ namespace DieGe
         static extern SafeFileHandle CreateFile(string name,uint access,uint share,IntPtr security,uint mode,uint flags,IntPtr template);
         [DllImport("kernel32.dll",SetLastError=true)]
         static extern bool GetFileInformationByHandle(SafeFileHandle file,out Info info);
-        static string Identity(string path)
+        internal static string Identity(string path)
         {
             // Read only the directory entry itself. Never follow a junction or
             // change visibility for a different file that reused an old name.
@@ -91,7 +93,7 @@ namespace DieGe
         public bool CanCollect(string path)
         {
             if(!Local(path))return false;
-            if(Supported(path)&&File.Exists(path))return true;
+            if(Supported(path)&&File.Exists(path))return !All.Any(i=>i.LocalIcon!=null&&Same.Equals(i.FileName,path));
             if(!DesktopObject(path)||(!Directory.Exists(path)&&!(IsProgram(path)&&File.Exists(path))))return false;
             try{
                 var flags=File.GetAttributes(path);
@@ -102,7 +104,19 @@ namespace DieGe
         public bool InPlace(Shortcut item)
         {
             return item.LocalIcon!=null&&DesktopObject(item.FileName)&&
-                (item.LocalIcon.Directory||IsProgram(item.FileName));
+                (item.LocalIcon.Directory||IsProgram(item.FileName)||IsLink(item));
+        }
+        internal bool IsLink(Shortcut i)
+        {
+            return i.LocalIcon!=null&&i.LocalIcon.Link&&!i.LocalIcon.Directory&&OnDesktop(i.FileName);
+        }
+        bool CanTrackLink(string file)
+        {
+            if(!OnDesktop(file)||!File.Exists(file))return false;
+            using(var h=CreateFile(file,0x100,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero))
+                return !h.IsInvalid&&Identity(file)!=null&&
+                    (File.GetAttributes(file)&(FileAttributes.ReparsePoint|FileAttributes.System))==0&&
+                    !(ShowHidden("Hidden",1)&&ShowHidden("ShowSuperHidden",1));
         }
         public bool Present(Shortcut item)
         {
@@ -127,7 +141,13 @@ namespace DieGe
             if(key==null||(flags&(FileAttributes.ReparsePoint|FileAttributes.System))!=0)
                 throw new IOException("无法安全识别此桌面项目，已保持原状。");
             var bits=needSystem?Visibility:FileAttributes.Hidden;
-            item.LocalIcon=new LocalIcon{Identity=key,Directory=Directory.Exists(file),Added=(int)(bits&~flags)};
+            bool link=OnDesktop(file)&&File.Exists(file);
+            var local=new LocalIcon{Identity=key,Directory=Directory.Exists(file),Added=(int)(bits&~flags),Link=link};
+            if(link){
+                if(String.IsNullOrEmpty(item.Original))item.Original=file;
+                local.Hash=SnapshotLink(item.Id,file);
+            }
+            item.LocalIcon=local;
             hideAfterSave.Add(item);
         }
         void SetVisibility(Shortcut item,bool hide,bool review=true)
@@ -141,7 +161,7 @@ namespace DieGe
                 File.SetAttributes(item.FileName,next);
                 if(AttributesChanged!=null)AttributesChanged(item.FileName,hide);
             }
-            if(!hide||!review||Schedule==null)return;
+            if(!hide||!review||Schedule==null||item.LocalIcon.Link)return;
             // A freshly synced folder may receive its default flags a moment
             // later. Recheck briefly, but never follow a rename or a release.
             int generation=session;
@@ -152,7 +172,7 @@ namespace DieGe
                 });
             }
         }
-        static string Digest(string file)
+        internal static string Digest(string file)
         {
             using(var sha=SHA256.Create())
             using(var stream=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read))
@@ -218,11 +238,31 @@ namespace DieGe
             if(ready.Count>0)Save();
             return errors;
         }
+        // Upgrade a layout left in a 2.5 store after an interrupted session.
+        // Record the exact destination before moving, just as on normal exit.
+        void PrepareUpgrade()
+        {
+            if(!Data.Sync.OriginalPaths)return;
+            var plan=All.Where(i=>Stored(i)&&i.OnExit==null&&File.Exists(i.FileName)&&
+                !File.Exists(i.Original)&&!Directory.Exists(i.Original)&&
+                CanWriteFolder(Path.GetDirectoryName(i.Original))).ToList();
+            foreach(var item in plan){
+                try{item.OnExit=new DesktopReturn{Path=item.Original,Hash=Digest(item.FileName)};}
+                catch(Exception){}
+            }
+            if(plan.Count==0)return;
+            Save();
+            foreach(var item in plan.Where(i=>i.OnExit!=null)){
+                try{Relocate(item.FileName,item.Original);item.OnExit.Identity=Identity(item.Original);}
+                catch(Exception){}
+            }
+        }
         public List<string> Resume()
         {
             exposed=false;session++;
             var errors=new List<string>();
             bool dirty=false;
+            PrepareUpgrade();
             var homes=ReadHomes(All.Where(Managed).Select(i=>InPlace(i)?i.FileName:
                 i.OnExit==null?null:i.OnExit.Path));
             foreach(var i in All.Where(Stored)){
@@ -237,15 +277,23 @@ namespace DieGe
                         state.Hash!=Digest(state.Path)){
                         errors.Add(i.Label);continue;
                     }
+                    if(Data.Sync.OriginalPaths&&CanTrackLink(state.Path)){
+                        string old=i.FileName;
+                        i.FileName=state.Path;
+                        try{Track(i);}catch{i.FileName=old;throw;}
+                        i.OnExit=null;dirty=true;
+                        continue;
+                    }
                     Relocate(state.Path,i.FileName);
                     Remember(i,state.Path,homes);
                     i.OnExit=null;dirty=true;
                     if(Changed!=null)Changed(state.Path,false);
                 }catch(Exception){errors.Add(i.Label);}
             }
+            if(hideAfterSave.Count>0){Save();hideAfterSave.Clear();dirty=false;}
             foreach(var i in All.Where(InPlace)){
                 try{SetVisibility(i,true);dirty|=Remember(i,i.FileName,homes);}
-                catch(Exception){errors.Add(i.Label);}
+                catch(Exception){if(!IsLink(i)||Present(i))errors.Add(i.Label);}
             }
             if(dirty)Save();
             return errors;

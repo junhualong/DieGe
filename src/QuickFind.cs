@@ -138,14 +138,15 @@ namespace DieGe
                 var item=hits[id];var group=lib.Locate(item);
                 var b=new Border{CornerRadius=new CornerRadius(11),Height=51,Margin=new Thickness(0,1,0,1),
                     Padding=new Thickness(12,0,10,0),Background=id==index?Design.Accent:Brushes.Transparent,
-                    ToolTip=item.FileName,Cursor=Cursors.Hand};
+                    ToolTip=item.NeedsReview?item.Report.Title+"\n"+item.Report.Detail:item.FileName,Cursor=Cursors.Hand};
                 var line=new DockPanel();b.Child=line;
                 var jump=Design.Button(group.Name,()=>Pick(id,true));jump.MaxWidth=124;jump.Height=29;
                 jump.Padding=new Thickness(10,0,10,0);jump.FontSize=12;jump.ToolTip="定位到集合";
                 jump.Focusable=false;
                 Design.DockRight(line,jump);
                 line.Children.Add(Design.Picture(item,31));
-                var label=Design.Text(item.Label,14);label.Margin=new Thickness(13,0,9,0);
+                var label=Design.Text((item.NeedsReview?"!  ":"")+item.Label,14,item.NeedsReview?Design.Amber:null);
+                label.Margin=new Thickness(13,0,9,0);
                 line.Children.Add(label);
                 System.Windows.Automation.AutomationProperties.SetName(b,item.Label+"，"+group.Name);
                 b.MouseEnter+=delegate{if(id!=index)b.Background=Design.Hover;};

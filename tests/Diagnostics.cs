@@ -67,7 +67,7 @@ namespace DieGe
         static void Basics()
         {
             string d=Path.Combine(station,"个人桌面"),c=Path.Combine(station,"公共桌面"),s=Path.Combine(station,"收藏"),r=Path.Combine(station,"记录");
-            var lib=new Library(r,d,s,c);lib.Save();lib.Normalize();
+            var lib=new Library(r,d,s,c);lib.Data.Sync.OriginalPaths=false;lib.Save();lib.Normalize();
             Test(lib.Data.Folders.Count==0,"no placeholders on clean install");
             var a=Make(d,"游戏1.lnk");var b=Make(c,"游戏2.lnk");var x=Make(d,"游戏3.url");var y=Make(c,"应用4.url");
             var bytes=File.ReadAllBytes(a);
@@ -127,6 +127,7 @@ namespace DieGe
                     var p=Shell.FitPanel(new Rect(l,t,Tile.W,Tile.H),new Size(388,478),area);
                     Test(area.Contains(new Rect(p,new Size(388,478))),"fit popup at "+l+","+t);
                 }
+            lib.Data.Sync.OriginalPaths=true;
             var target=new IconSpot{Center=new Point(970,570),File=b,Hit=new Rect(940,540,60,60)};
             var win=new DropSurface(host,new List<IconSpot>{target});
             win.Show();Pump(110);
@@ -136,11 +137,11 @@ namespace DieGe
             Pump(155);Draw(win,"merge-hover");
             Test(Raise(win,UIElement.PreviewDropEvent,local,x)==DragDropEffects.Link,"drop onto desktop icon");
             Pump(420);
-            Test(host.Tiles.Count==1&&host.Popup==null&&!File.Exists(x)&&!File.Exists(b),"one tile at destination, no forced popup");
+            Test(host.Tiles.Count==1&&host.Popup==null&&Hidden(x)&&Hidden(b),"one tile at destination, both links hidden at origin, no forced popup");
             var tile=host.Tiles.Single();
             Test(tile.Slot(4)==target.Center,"tile anchored on target icon");
             Test(Raise(tile,UIElement.PreviewDropEvent,new Point(22,24),z)==DragDropEffects.Link,"existing tile accepts .url");
-            Pump(400);Test(tile.Group.Items.Count==3&&!File.Exists(z)&&host.Popup==null,"drop to tile stays collapsed");
+            Pump(400);Test(tile.Group.Items.Count==3&&Hidden(z)&&host.Popup==null,"drop to tile stays collapsed");
             host.Open(tile,true,true);Pump(75);
             Test(host.Popup!=null&&host.Popup.IsVisible,"flyout opening");
             Draw(host.Popup,"phase-1");Pump(250);Draw(host.Popup,"phase-2");
@@ -152,10 +153,11 @@ namespace DieGe
             Test(host.Popup==null,"flyout collapsed");
             host.RemoveItem(tile.Group.Items.Last());
             host.RemoveItem(tile.Group.Items.First());Pump(350);
-            Test(host.Tiles.Count==0&&File.Exists(x)&&File.Exists(z)&&File.Exists(b),"last pair disappears from view and disk state");
+            Test(host.Tiles.Count==0&&!Hidden(x)&&!Hidden(z)&&!Hidden(b),"last pair disappears from view and all links become visible");
             win.Close();
             Test(!new Library(r,d,s,c).Data.Folders.Any(),"empty state persists");
         }
+        static bool Hidden(string file){return (File.GetAttributes(file)&FileAttributes.Hidden)!=0;}
         static void Recovery()
         {
             // Model a public desktop that allows collection but won't accept files back.
@@ -163,6 +165,7 @@ namespace DieGe
             string d=Path.Combine(station,"mine"),c=Path.Combine(station,"shared");
             string s=Path.Combine(station,"shelf"),r=Path.Combine(station,"layout-test");
             var lib=new Library(r,d,s,c);
+            lib.Data.Sync.OriginalPaths=false;
             var a=Make(d,"personal.url");var b=Make(c,"shared.lnk");var bytes=File.ReadAllBytes(b);
             var g=New("测试"); lib.Insert(g,new[]{a,b},0);
             var conflict=Make(d,"shared.lnk");
@@ -233,7 +236,7 @@ namespace DieGe
             var effect=Raise(host.Popup,UIElement.PreviewDropEvent,new Point(160,130),extra);
             Pump(420);
             Test(effect==DragDropEffects.Link&&b.Items.Count==3&&b.Items.Count(i=>i.Original==extra)==1&&
-                a.Items.Count==2&&!File.Exists(extra),"drop after repeated opens goes to the new group exactly once");
+                a.Items.Count==2&&Hidden(extra),"drop after repeated opens goes to the new group exactly once");
             host.Open(first,true,true);Pump(365);
             var p=host.Popup.Bounds;
             Test(host.Popup.Group==a&&host.Popup.Mark(new Point(p.Left+34,p.Top+92),false)==0,
@@ -263,9 +266,12 @@ namespace DieGe
                     case "--check-switch": SwitchGroup();return 0;
                     case "--check-motion": return TransitionChecks.Run(station);
                     case "--upgrade": return UpgradeChecks.Run(station);
+                    case "--check-links": return ShortcutChecks.Run(station);
+                    case "--check-sync": return SyncChecks.Run(station);
+                    case "--tray": TrayChecks.Run(Test);return 0;
                     case "--sample": return SampleUi.Render(station,root);
                     default:
-                        Console.WriteLine("Select --storage, --session, --check-grid, --check-switch, --check-motion, --upgrade or --sample");
+                        Console.WriteLine("Select --storage, --session, --check-grid, --check-switch, --check-motion, --upgrade, --check-links, --check-sync, --tray or --sample");
                         return 2;
                 }
             }

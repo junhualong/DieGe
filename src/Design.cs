@@ -17,6 +17,7 @@ namespace DieGe
         public static readonly FontFamily Font=new FontFamily("Microsoft YaHei UI");
         public static readonly FontFamily GlyphFont=new FontFamily("Segoe MDL2 Assets");
         public static readonly Brush Mint=ColorOf("#B9F7DA");
+        public static readonly Brush Amber=ColorOf("#FFD18C");
         public static readonly Brush Dim=ColorOf("#B0BFB9");
         public static readonly Brush Hover=ColorOf("#1DFFFFFF");
         public static readonly Brush Accent=ColorOf("#3649E19F");

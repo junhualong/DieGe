@@ -33,6 +33,7 @@ namespace DieGe
             File.WriteAllText(outside,"outside");
             Func<Library> reload=()=>new Library(r,d,s,c);
             var lib=reload();
+            lib.Data.Sync.OriginalPaths=false;
             var group=new Folder{Name="一",X=900,Y=588};
             var attr=File.GetAttributes(dir);
             var bits=File.GetAttributes(exe);

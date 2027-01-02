@@ -91,6 +91,9 @@ namespace DieGe
         {
             bool pressed=(GetAsyncKeyState(activeButton)&0x8000)!=0;
             Tune(pressed);
+            // Check before the InDrag early return. A lost release must not
+            // block all future tile clicks or leave a grid guide on screen.
+            if(host.WatchingPress)host.CheckHeldInput(pressed,(GetAsyncKeyState(27)&0x8000)!=0);
             if(Suspended||host.InDrag||host.Busy){Clear();return;}
             if(!pressed&&surface==null)host.CheckTileLayer(false);
             if(pressed&&(GetAsyncKeyState(27)&0x8000)!=0){Clear();down=true;prepared=true;return;}

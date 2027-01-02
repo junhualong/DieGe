@@ -75,6 +75,7 @@ namespace DieGe
                 }
             }
             else Data=new Layout();
+            InitializeRecoveryRanks();
         }
         static Layout Read(string file)
         {
@@ -147,12 +148,20 @@ namespace DieGe
             var recent=Data.Recent.ToList();
             moved.Clear();Returns.Clear();visibilityEdits.Clear();hideAfterSave.Clear();
             bool persisted=false;
+            editCopies=new List<CopyChange>();
             try
             {
                 action();
                 foreach(var g in Data.Folders.ToList())
                 {
-                    if(g.Items.Count==1)Release(g,g.Items[0]);
+                    if(g.Items.Count==1){
+                        // An updater can briefly remove the other item in a pair.
+                        // Do not silently discard that record and its recovery copy.
+                        var last=g.Items[0];
+                        if(before.ContainsKey(g)&&before[g].Count>1&&InPlace(last)&&!Present(last))
+                            throw new IOException("「"+g.Name+"」的剩余项目正在更新或暂时不可用。本次操作已取消，原集合已保留。");
+                        Release(g,last);
+                    }
                     if(g.Items.Count==0)Data.Folders.Remove(g);
                 }
                 Save();
@@ -161,6 +170,7 @@ namespace DieGe
                     visibilityEdits.Add(new KeyValuePair<Shortcut,bool>(entry,false));
                     SetVisibility(entry,true);
                 }
+                FinishCopies(editCopies,true);
                 foreach(var i in paths.Keys.Where(i=>IsLink(i)&&Locate(i)==null&&
                     !Data.Recent.Any(r=>r.Item.Id==i.Id)))RemoveSnapshot(i.Id,i.LocalIcon.Hash);
             }
@@ -193,11 +203,13 @@ namespace DieGe
                 foreach(var pair in paths){pair.Key.FileName=pair.Value[0];pair.Key.Original=pair.Value[1];pair.Key.OnExit=pendingReturns[pair.Key];pair.Key.LocalIcon=tracked[pair.Key];}
                 Returns.Clear();
                 if(persisted)Save();
+                FinishCopies(editCopies,false);
                 if(failed.Count>0)throw new IOException("操作中止。以下快捷方式没能回到原路径，文件保存在这里。\n"+String.Join("\n",failed),ex);
                 throw;
             }
             finally
             {
+                editCopies=null;
                 if(Changed!=null)
                 {
                     foreach(var p in moved)

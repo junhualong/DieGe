@@ -29,7 +29,8 @@ namespace DieGe
         readonly StackPanel panel;
         readonly TextBlock label;
         Point origin,at;
-        bool moved,lit,lifted;
+        bool lit,lifted;
+        int pressId;
         IntPtr native;
         internal IntPtr Handle {get{return native;}}
         public Rect Bounds {get{return new Rect(Left,Top,W,H);}}
@@ -53,32 +54,37 @@ namespace DieGe
             MouseEnter+=delegate{if(!lifted)outer.Background=Design.Hover;};
             MouseLeave+=delegate{outer.Background=Brushes.Transparent;};
             MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+                // A fresh press cannot be the continuation of an old move.
+                host.CancelHeldTile();
                 if(host.Busy||host.InDrag)return;
                 host.FinishSlides();
-                moved=false;origin=Shell.CursorPosition;at=new Point(Left,Top);
-                CaptureMouse();e.Handled=true;
+                pressId++;origin=Shell.CursorPosition;at=new Point(Left,Top);
+                e.Handled=host.CapturePress(this);
             };
             MouseMove+=delegate(object sender,MouseEventArgs e){
                 if(!IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed)return;
-                Vector delta=Shell.CursorPosition-origin;
-                if(!moved&&delta.Length<5)return;
-                if(!moved){
-                    if(!host.BeginTileMove(this))return;
-                    moved=true;Cursor=Cursors.SizeAll;outer.Background=Brushes.Transparent;
-                }
-                host.TrackTile(at+delta);
+                MovePressed(Shell.CursorPosition-origin);
             };
             MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e){
+                pressId++;
                 if(!IsMouseCaptured)return;
-                bool wasMove=moved;moved=false;
-                ReleaseMouseCapture();Cursor=null;
-                if(wasMove){host.TrackTile(at+(Shell.CursorPosition-origin));host.EndTileMove(true);}
-                else host.Toggle(this);
                 e.Handled=true;
+                bool drag=host.HoldsTile(this);
+                try{
+                    if(drag){
+                        host.TrackTile(at+(Shell.CursorPosition-origin));
+                        if(host.HoldsTile(this))host.EndTileMove(true);
+                    }
+                }finally{
+                    if(host.HoldsTile(this))host.EndTileMove(false);
+                    if(IsMouseCaptured)ReleaseMouseCapture();
+                    Cursor=null;
+                }
+                if(!drag)host.Toggle(this);
             };
             LostMouseCapture+=delegate{
-                Cursor=null;
-                if(moved){moved=false;host.EndTileMove(false);}
+                pressId++;Cursor=null;
+                if(host.HoldsTile(this))host.EndTileMove(false);
             };
             PreviewKeyDown+=delegate(object s,KeyEventArgs e){
                 if(e.Key==Key.Escape&&IsMouseCaptured){ReleaseMouseCapture();e.Handled=true;}
@@ -90,6 +96,22 @@ namespace DieGe
             host.HookExternal(this,this,null);
             ResizeToGrid();
             Redraw();
+        }
+        internal void MovePressed(Vector delta)
+        {
+            if(!IsMouseCaptured)return;
+            if(!host.HoldsTile(this)){
+                // Ignore slight movement during a click, especially while the
+                // shell is starting and several mouse messages arrive together.
+                if(Math.Abs(delta.X)<Math.Max(9,SystemParameters.MinimumHorizontalDragDistance)&&
+                   Math.Abs(delta.Y)<Math.Max(9,SystemParameters.MinimumVerticalDragDistance))return;
+                int press=pressId;
+                if(!host.BeginTileMove(this,()=>press==pressId&&IsMouseCaptured))return;
+                Cursor=Cursors.SizeAll;
+                ((Border)Content).Background=Brushes.Transparent;
+            }
+            try{host.TrackTile(at+delta);}
+            catch{if(host.HoldsTile(this))host.EndTileMove(false);throw;}
         }
         public void ResizeToGrid()
         {
@@ -445,7 +467,7 @@ namespace DieGe
             b.LostKeyboardFocus+=delegate{b.Background=Brushes.Transparent;};
             Point origin=new Point();
             b.MouseLeftButtonDown+=delegate(object s,MouseButtonEventArgs e){
-                origin=Shell.CursorPosition;b.CaptureMouse();e.Handled=true;
+                origin=Shell.CursorPosition;e.Handled=host.CapturePress(b);
             };
             b.MouseMove+=delegate(object s,MouseEventArgs e){
                 if(!b.IsMouseCaptured||e.LeftButton!=MouseButtonState.Pressed||(Shell.CursorPosition-origin).Length<5)return;

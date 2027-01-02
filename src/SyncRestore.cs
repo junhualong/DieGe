@@ -66,7 +66,13 @@ namespace DieGe
                 if(group!=null){
                     if(!CanTrackLink(path))throw new IOException("无法在原路径隐藏，已保留桌面快捷方式。");
                     Track(restored);
-                    group.Items.Insert(Math.Max(0,Math.Min(group.Items.Count,entry.Index)),restored);
+                    // Missing earlier neighbours have no visible slot yet. They
+                    // will push this shortcut forward when they return.
+                    var pending=Data.Recent.Where(r=>r.FolderId==entry.FolderId);
+                    int index=entry.Rank>=0
+                        ?entry.Rank-pending.Count(r=>r.Rank>=0&&r.Rank<entry.Rank)
+                        :entry.Index-pending.Count(r=>r.AtUtc==entry.AtUtc&&r.Index<entry.Index);
+                    group.Items.Insert(Math.Max(0,Math.Min(group.Items.Count,index)),restored);
                 }
                 Data.Recent.Remove(entry);
             },group);

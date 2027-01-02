@@ -145,7 +145,7 @@ namespace DieGe
             var local=new LocalIcon{Identity=key,Directory=Directory.Exists(file),Added=(int)(bits&~flags),Link=link};
             if(link){
                 if(String.IsNullOrEmpty(item.Original))item.Original=file;
-                local.Hash=SnapshotLink(item.Id,file);
+                local.Hash=SnapshotLink(item.Id,file,editCopies);
             }
             item.LocalIcon=local;
             hideAfterSave.Add(item);

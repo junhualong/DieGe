@@ -268,10 +268,13 @@ namespace DieGe
                     case "--upgrade": return UpgradeChecks.Run(station);
                     case "--check-links": return ShortcutChecks.Run(station);
                     case "--check-sync": return SyncChecks.Run(station);
+                    case "--check-input": return InputChecks.Run(station);
+                    case "--daily": return DailyChecks.Run(station,false);
+                    case "--daily-ui": return DailyChecks.Run(station,true);
                     case "--tray": TrayChecks.Run(Test);return 0;
                     case "--sample": return SampleUi.Render(station,root);
                     default:
-                        Console.WriteLine("Select --storage, --session, --check-grid, --check-switch, --check-motion, --upgrade, --check-links, --check-sync, --tray or --sample");
+                        Console.WriteLine("Select --storage, --session, --check-grid, --check-switch, --check-motion, --upgrade, --check-links, --check-sync, --check-input, --daily, --daily-ui, --tray or --sample");
                         return 2;
                 }
             }

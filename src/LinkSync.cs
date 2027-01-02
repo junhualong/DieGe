@@ -16,6 +16,9 @@ namespace DieGe
         public Shortcut Item,Sibling;
         public string FolderId,Name,Reason;
         public int Index,FolderIndex;
+        // Rank includes earlier removals still recoverable for this group.
+        // Older layouts only store the index within the original batch.
+        public int Rank=-1;
         public double X,Y;
         public DateTime AtUtc;
         public bool Archived;
@@ -136,11 +139,36 @@ namespace DieGe
             if(!Guid.TryParseExact(id,"N",out key))throw new IOException("快捷方式标识无效。");
             return Path.Combine(StateDir,"同步副本",key.ToString("N")+(archived?".removed":".bin"));
         }
-        string SnapshotLink(string id,string file)
+        // Hold on to the previous recovery bytes until the corresponding
+        // layout update is durable. Track only files written by this edit.
+        sealed class CopyChange
+        {
+            internal string Id,Backup,Hash;
+        }
+        List<CopyChange> editCopies;
+        void FinishCopies(List<CopyChange> copies,bool commit)
+        {
+            for(int n=copies.Count-1;n>=0;n--){
+                var change=copies[n];
+                try{
+                    if(commit){
+                        if(change.Backup!=null)File.Delete(change.Backup);
+                    }else if(change.Backup==null)RemoveSnapshot(change.Id,change.Hash);
+                    else{
+                        string path=SnapshotPath(change.Id);
+                        if(Identity(path)!=null&&(File.GetAttributes(path)&FileAttributes.ReparsePoint)==0&&Digest(path)==change.Hash)
+                            File.Replace(change.Backup,path,null);
+                    }
+                }catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            copies.Clear();
+        }
+        string SnapshotLink(string id,string file,List<CopyChange> copies=null,string expected=null)
         {
             string path=SnapshotPath(id);
             if(new FileInfo(file).Length>1024*1024)return null;
             string hash=Digest(file);
+            if(expected!=null&&hash!=expected)return null;
             Directory.CreateDirectory(Path.GetDirectoryName(path));
             string temp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
@@ -149,8 +177,12 @@ namespace DieGe
                     input.CopyTo(output);output.Flush(true);
                 }
                 if(Digest(temp)!=hash)throw new IOException("快捷方式正在变化。");
-                if(File.Exists(path))File.Replace(temp,path,null);
-                else File.Move(temp,path);
+                string rollback=null;
+                if(File.Exists(path)){
+                    if(copies!=null)rollback=temp+".prev";
+                    File.Replace(temp,path,rollback);
+                }else File.Move(temp,path);
+                if(copies!=null)copies.Add(new CopyChange{Id=id,Backup=rollback,Hash=hash});
                 return hash;
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
@@ -163,13 +195,40 @@ namespace DieGe
                     File.Delete(file);
             }catch(Exception){}
         }
+        static int RankAtRemoval(int index,IEnumerable<int> priorRanks)
+        {
+            foreach(int rank in priorRanks)if(rank<=index)index++;
+            return index;
+        }
+        // Older versions only recorded visible indices. Reconstruct the gaps
+        // in removal order, always considering a batch as a single operation.
+        // Opening an old layout never writes to it or restores a shortcut.
+        void InitializeRecoveryRanks()
+        {
+            if(!Data.Recent.Any(r=>r.Rank<0))return;
+            foreach(var group in Data.Recent.GroupBy(r=>r.FolderId)){
+                var prior=new List<int>();
+                foreach(var batch in group.OrderBy(r=>r.AtUtc).GroupBy(r=>r.AtUtc)){
+                    foreach(var r in batch)if(r.Rank<0)r.Rank=RankAtRemoval(r.Index,prior);
+                    prior.AddRange(batch.Select(r=>r.Rank));
+                    prior.Sort();
+                }
+            }
+        }
         internal void Expire(DateTime now)
         {
             var past=Data.Recent.Where(r=>(now-r.AtUtc).TotalDays>=RetentionDays).ToList();
             if(past.Count==0)return;
             var prior=Data.Recent;
             Data.Recent=prior.Except(past).ToList();
-            try{Save();}catch{Data.Recent=prior;throw;}
+            var ranks=Data.Recent.Where(r=>r.Rank>=0).ToDictionary(r=>r,r=>r.Rank);
+            foreach(var pair in ranks)
+                pair.Key.Rank-=past.Count(r=>r.FolderId==pair.Key.FolderId&&r.Rank>=0&&r.Rank<pair.Value);
+            try{Save();}catch{
+                Data.Recent=prior;
+                foreach(var pair in ranks)pair.Key.Rank=pair.Value;
+                throw;
+            }
             foreach(var r in past){
                 if(All.Any(i=>i.Id==r.Item.Id)||Data.Recent.Any(a=>a.Item.Id==r.Item.Id))continue;
                 RemoveSnapshot(r.Item.Id,r.Item.LocalIcon.Hash);
@@ -213,6 +272,8 @@ namespace DieGe
             Returns.Clear();
             Expire(now);
             bool dirty=false,redraw=false;
+            var undo=new List<Action>();
+            var copies=new List<CopyChange>();
             var ready=new Dictionary<Shortcut,Observation>();
             var live=new HashSet<Shortcut>(All);
             foreach(var id in pendingLoss.Keys.Where(k=>!live.Any(i=>i.Id==k)).ToList())pendingLoss.Remove(id);
@@ -235,7 +296,9 @@ namespace DieGe
                         }
                         if(replace||rename||changed||product!=old.Product||target!=old.Target||!File.Exists(SnapshotPath(item.Id))){
                             if((File.GetAttributes(o.Path)&FileAttributes.ReparsePoint)!=0||Digest(o.Path)!=o.Hash)continue;
-                            if((changed||!File.Exists(SnapshotPath(item.Id)))&&SnapshotLink(item.Id,o.Path)!=o.Hash)continue;
+                            if((changed||!File.Exists(SnapshotPath(item.Id)))&&SnapshotLink(item.Id,o.Path,copies,o.Hash)!=o.Hash)continue;
+                            string priorPath=item.FileName,priorOriginal=item.Original;
+                            undo.Add(()=>{item.FileName=priorPath;item.Original=priorOriginal;item.LocalIcon=old;});
                             if(rename||replace||changed){
                                 Art.Forget(item.FileName);Art.Forget(o.Path);redraw=true;
                                 pendingLoss.Remove(item.Id);
@@ -251,7 +314,14 @@ namespace DieGe
                 }catch(Exception){pendingLoss.Remove(item.Id);}
             }
             if(dirty){
-                Save();
+                try{Save();}
+                catch{
+                    foreach(var restore in undo)restore();
+                    FinishCopies(copies,false);
+                    ResetGrace();
+                    throw;
+                }
+                FinishCopies(copies,true);
                 foreach(var i in items.Where(i=>live.Contains(i)&&IsLink(i))){
                     try{if(Present(i))SetVisibility(i,true,false);}catch(Exception){}
                 }
@@ -264,8 +334,10 @@ namespace DieGe
                     var left=group.Items.Except(candidates).ToList();
                     if(candidates.Count==0||left.Count==1&&!Present(left[0]))continue;
                     foreach(var i in candidates)pendingLoss.Remove(i.Id);
+                    var priorRanks=Data.Recent.Where(r=>r.FolderId==group.Id).Select(r=>r.Rank).OrderBy(rank=>rank).ToArray();
                     var batch=candidates.Select(i=>new SyncRemoval{Item=i,Name=group.Name,FolderId=group.Id,
-                        Index=group.Items.IndexOf(i),FolderIndex=Data.Folders.IndexOf(group),X=group.X,Y=group.Y,
+                        Index=group.Items.IndexOf(i),Rank=RankAtRemoval(group.Items.IndexOf(i),priorRanks),
+                        FolderIndex=Data.Folders.IndexOf(group),X=group.X,Y=group.Y,
                         AtUtc=now,Sibling=left.Count==1?left[0]:null,Archived=!ready[i].Missing,
                         Reason=ready[i].Missing?"桌面快捷方式已删除":ready[i].Report.State==LinkState.SteamMissing?"Steam 游戏已卸载":"软件已卸载"}).ToList();
                     Edit(()=>{

@@ -94,6 +94,8 @@ namespace DieGe
         CellGuide guide;
         DesktopGrid lastGrid;
         Tile held;
+        bool preparingMove;
+        double releasedAt;
         Folder moving;
         NativeShift shift;
         public bool GridMoving {get{return moving!=null;}}
@@ -115,7 +117,7 @@ namespace DieGe
         }
         void InitializeGrid()
         {
-            guide=new CellGuide();
+            if(guide==null)guide=new CellGuide();
             checkGrid=new DispatcherTimer(DispatcherPriority.Background){Interval=TimeSpan.FromMilliseconds(360)};
             checkGrid.Tick+=delegate{checkGrid.Stop();AlignToDesktop(true);};
         }
@@ -156,13 +158,59 @@ namespace DieGe
                 throw;
             }
         }
-        public bool BeginTileMove(Tile tile)
+        internal bool HoldsTile(Tile tile){return tile!=null&&held==tile;}
+        internal void CancelHeldTile()
         {
-            return StartMove(tile,null);
+            if(held!=null&&!finishing)EndTileMove(false);
         }
+        // A release can be lost before the move threshold, inside a panel,
+        // or after a shortcut is handed off to its drag overlay. Watch only
+        // captures we acquired, never the capture of a menu or another app.
+        UIElement pressOwner;
+        internal bool WatchingPress { get{return held!=null||pressOwner!=null;} }
+        internal bool CapturePress(UIElement owner)
+        {
+            if(!owner.CaptureMouse())return false;
+            if(pressOwner!=owner){
+                if(pressOwner!=null)pressOwner.LostMouseCapture-=PressLost;
+                pressOwner=owner;owner.LostMouseCapture+=PressLost;
+            }
+            releasedAt=0;
+            return true;
+        }
+        void PressLost(object sender,System.Windows.Input.MouseEventArgs e)
+        {
+            if(pressOwner!=sender||pressOwner.IsMouseCaptured)return;
+            pressOwner.LostMouseCapture-=PressLost;
+            pressOwner=null;releasedAt=0;
+        }
+        // Only a normal mouse-up can commit. Allow queued input to run first.
+        internal void CheckHeldInput(bool pressed,bool escape)
+        {
+            if(finishing)return;
+            var owner=(UIElement)held??pressOwner;
+            if(owner==null)return;
+            if(!escape&&owner.IsMouseCaptured){
+                if(pressed){releasedAt=0;return;}
+                double now=Millis();
+                if(releasedAt==0)releasedAt=now;
+                if(now-releasedAt<100)return;
+            }
+            if(held!=null)CancelHeldTile();
+            else if(owner.IsMouseCaptured)owner.ReleaseMouseCapture();
+            else PressLost(owner,null);
+        }
+        internal bool BeginTileMove(Tile tile,Func<bool> currentPress)
+        {
+            return StartMove(tile,null,currentPress);
+        }
+#if TEST
+        internal bool BeginTileMove(Tile tile){return BeginTileMove(tile,null);}
+        internal Action BeforeMoveReady;
+#endif
         public bool BeginDesktopMove(string file)
         {
-            return StartMove(null,file);
+            return StartMove(null,file,null);
         }
         List<IconSpot> nativeTargets;
         public List<IconSpot> NativeTargets()
@@ -212,26 +260,43 @@ namespace DieGe
             // Let the next drag-enter arrive before deciding that the user left.
             Motion.After(55,()=>{if(leave==nativeVisit)ClearNativePreview();});
         }
-        bool StartMove(Tile tile,string path)
+        bool StartMove(Tile tile,string path,Func<bool> currentPress)
         {
-            if(InDrag||GridMoving||Busy||closing||hidden)return false;
-            FinishSlides();
-            ClosePopup(false);
-            dragGrid=CurrentGrid()??DesktopGrid.Fallback();
-            initial=dragGrid.Snap(Tiles.Select(t=>t.Group));
-            if(initial.Count!=Tiles.Count||(tile!=null&&!initial.ContainsKey(tile.Group))){
-                Notify("没有可用的桌面格子","请先给集合留出空位。");return false;
-            }
-            shift=Desktop==null?null:Desktop.PrepareShift(dragGrid,initial);
-            if(shift!=null)lastGrid=null;
-            moving=tile!=null?tile.Group:shift==null?null:shift.Find(path);
-            if(moving==null){shift=null;initial=null;dragGrid=null;return false;}
-            if(guide==null)guide=new CellGuide();
-            held=tile;InDrag=tile!=null;candidate=null;
-            if(tile!=null)held.Lift(true);
-            hoverCell=new DispatcherTimer(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(180)};
-            hoverCell.Tick+=delegate{hoverCell.Stop();if(moving!=null&&candidate!=null)PreviewCell();};
-            return true;
+            if(preparingMove||InDrag||GridMoving||Busy||closing||hidden)return false;
+            preparingMove=true;
+            try{
+                FinishSlides();
+                ClosePopup(false);
+                // Explorer calls can pump messages. Do not publish any drag
+                // state until the initiating press is still known to be live.
+                var grid=CurrentGrid()??DesktopGrid.Fallback();
+                var slots=grid.Snap(Tiles.Select(t=>t.Group));
+                if(slots.Count!=Tiles.Count||(tile!=null&&!slots.ContainsKey(tile.Group))){
+                    Notify("没有可用的桌面格子","请先给集合留出空位。");return false;
+                }
+                var preview=Desktop==null?null:Desktop.PrepareShift(grid,slots);
+                if(preview!=null)lastGrid=null;
+                var source=tile!=null?tile.Group:preview==null?null:preview.Find(path);
+                if(source==null)return false;
+                if(guide==null)guide=new CellGuide();
+#if TEST
+                if(BeforeMoveReady!=null)BeforeMoveReady();
+#endif
+                if((currentPress!=null&&!currentPress())||closing||hidden||Busy||InDrag||GridMoving||
+                    (tile!=null&&!Tiles.Contains(tile))||Tiles.Any(t=>!slots.ContainsKey(t.Group)))return false;
+                var timer=new DispatcherTimer(DispatcherPriority.Input){Interval=TimeSpan.FromMilliseconds(180)};
+                timer.Tick+=delegate{
+                    timer.Stop();
+                    if(hoverCell==timer&&moving!=null&&candidate!=null)PreviewCell();
+                };
+                dragGrid=grid;initial=slots;shift=preview;moving=source;
+                held=tile;InDrag=tile!=null;candidate=null;releasedAt=0;hoverCell=timer;
+                if(tile!=null)tile.Lift(true);
+                return moving==source;
+            }catch{
+                if(moving!=null)EndTileMove(false);
+                throw;
+            }finally{preparingMove=false;}
         }
         public void TrackTile(Point at)
         {
@@ -250,12 +315,19 @@ namespace DieGe
             if(next==null||next.Reserved)next=dragGrid.Nearest(center,used);
             if(next==null||candidate==next)return;
             candidate=next;
-            hoverCell.Stop();
+            var timer=hoverCell;
+            timer.Stop();
             guide.Indicate(dragGrid,next,used);
+            // Creating/showing a native guide may itself cause focus changes.
+            if(timer!=hoverCell||candidate!=next){
+                if(moving==null&&guide.IsVisible)guide.Hide();
+                return;
+            }
             if(held!=null)Shell.RaiseWithoutFocus(held);
+            if(timer!=hoverCell||candidate!=next)return;
             // Ignore cells merely passed on the way. The mouse-up path commits
             // even a quick flick without waiting for this preview timeout.
-            if(used.Contains(next))hoverCell.Start();
+            if(used.Contains(next))timer.Start();
             else PreviewCell();
         }
         void PreviewCell()
@@ -285,11 +357,11 @@ namespace DieGe
             finishing=true;
             var active=held;
             nativeVisit++;
-            hoverCell.Stop();hoverCell=null;
-            if(guide!=null&&guide.IsVisible)guide.Hide();
-            if(active!=null)active.Lift(false);
             bool accepted=false;
             try{
+                if(hoverCell!=null)hoverCell.Stop();
+                if(guide!=null&&guide.IsVisible)guide.Hide();
+                if(active!=null)active.Lift(false);
                 if(commit&&candidate!=null){
                     var plan=dragGrid.Insert(initial,moving,candidate);
                     if(shift!=null&&!shift.Commit(plan)){
@@ -299,20 +371,21 @@ namespace DieGe
                     accepted=true;
                 }
             }finally{
-                if(!accepted&&shift!=null&&!shift.Undo())
-                    Notify("桌面位置已变化","部分图标未能移回，文件仍在原路径。");
-                held=null;moving=null;shift=null;candidate=null;initial=null;dragGrid=null;nativeTargets=null;InDrag=false;finishing=false;
-                foreach(var tile in Tiles)GlideTile(tile,new Point(tile.Group.X,tile.Group.Y),tile==active?155:205);
+                try{
+                    if(!accepted&&shift!=null&&!shift.Undo())
+                        Notify("桌面位置已变化","部分图标未能移回，文件仍在原路径。");
+                }finally{
+                    held=null;moving=null;shift=null;candidate=null;initial=null;dragGrid=null;nativeTargets=null;
+                    hoverCell=null;releasedAt=0;InDrag=false;finishing=false;
+                    if(active!=null&&active.IsMouseCaptured)active.ReleaseMouseCapture();
+                    foreach(var tile in Tiles)GlideTile(tile,new Point(tile.Group.X,tile.Group.Y),tile==active?155:205);
+                }
             }
         }
         void CancelGrid()
         {
             EndNativeMove(false);
-            if(held!=null){
-                var tile=held;
-                EndTileMove(false);
-                if(tile.IsMouseCaptured)tile.ReleaseMouseCapture();
-            }
+            CancelHeldTile();
             FinishSlides();
         }
     }

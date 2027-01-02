@@ -187,7 +187,7 @@ namespace DieGe
         public void Begin()
         {
             Show();Activate();Focus();
-            if(!CaptureMouse()||Mouse.LeftButton!=MouseButtonState.Pressed){Finish(false);return;}
+            if(!host.CapturePress(this)||Mouse.LeftButton!=MouseButtonState.Pressed){Finish(false);return;}
             scroll.Start();Track(false);
         }
         void Track(bool autoscroll)

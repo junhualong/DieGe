@@ -199,8 +199,16 @@ namespace DieGe
                 var dialog=Application.Current.Windows.OfType<LinkReview>().FirstOrDefault(v=>v.IsVisible);
                 if(dialog!=null){shown=host.Busy;dialog.Close();}
             });
+            var manual=Stopwatch.StartNew();
             host.ReviewLinks();
-            Check(shown&&!host.Busy&&host.LastLinkCheck>previous,"manual review rescans and releases input on close");
+            bool released=shown&&!host.Busy;
+            Console.WriteLine("review close_ms="+manual.ElapsedMilliseconds+" shown="+shown+
+                " busy="+host.Busy+" pending="+host.CheckingLinks);
+            // Rescan runs on a background STA. Closing the dialog must restore
+            // input immediately, even if the scan completes after the dialog.
+            while(host.CheckingLinks&&manual.ElapsedMilliseconds<6000)Diagnostics.Pump(30);
+            Console.WriteLine("review total_ms="+manual.ElapsedMilliseconds);
+            Check(released&&!host.CheckingLinks&&host.LastLinkCheck>previous,"manual review rescans and releases input on close");
             var warning=group.Items[0];
             File.Delete(target);host.CheckLinks();
             var folder=new Folder{Name="other"};
